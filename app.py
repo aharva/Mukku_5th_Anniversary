@@ -400,6 +400,32 @@ iframe {
     border: none !important;
     border-radius: 22px !important;
 }
+
+/* Sleek Pastel Music Bar Styling for Native st.audio */
+.music-bar-wrap {
+    max-width: 460px;
+    margin: 0 auto 0.75rem auto;
+    padding: 8px 16px 10px 16px;
+    background: rgba(255, 250, 252, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1.5px solid rgba(255, 117, 151, 0.42);
+    border-radius: 22px;
+    box-shadow: 0 8px 24px rgba(214, 51, 108, 0.12);
+    text-align: center;
+}
+.music-bar-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #c92a63;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+}
+[data-testid="stAudio"] audio {
+    width: 100% !important;
+    height: 36px !important;
+    border-radius: 999px !important;
+}
 </style>
 """
 
@@ -412,255 +438,18 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
 
 def mount_persistent_music_player() -> None:
-    """Mount a persistent floating music player on window.parent.document so audio
-    continues playing smoothly across Streamlit scene transitions."""
-    audio_uri = get_audio_data_uri(MUSIC_PATH)
-    has_audio = "true" if audio_uri else "false"
-    audio_src_js = json.dumps(audio_uri or "")
+    """Render a reliable, styled native Streamlit audio player for background music."""
+    if not MUSIC_PATH.is_file():
+        st.info("Add `assets/romantic_music.mp3` to enable background music 🎵")
+        return
 
-    player_script = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta charset="utf-8">
-    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
-    <style>
-        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-        body {{
-            background: transparent;
-            font-family: 'Quicksand', system-ui, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 54px;
-            overflow: hidden;
-        }}
-        .inline-bar {{
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            background: rgba(255, 250, 252, 0.92);
-            border: 1.5px solid rgba(255, 117, 151, 0.45);
-            border-radius: 999px;
-            padding: 6px 14px;
-            box-shadow: 0 6px 18px rgba(214, 51, 108, 0.14);
-        }}
-        .inline-btn {{
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            background: linear-gradient(135deg, #ff7597, #e84a7f);
-            color: #fff;
-            border: none;
-            border-radius: 999px;
-            padding: 6px 14px;
-            font-size: 13px;
-            font-weight: 700;
-            cursor: pointer;
-        }}
-        .inline-vol {{
-            width: 72px;
-            accent-color: #e84a7f;
-            cursor: pointer;
-        }}
-    </style>
-    </head>
-    <body>
-    <div class="inline-bar" id="inlineMusicBar">
-        <button class="inline-btn" id="inlineMusicBtn" title="Toggle background music">
-            <span id="inlineIcon">🎵</span>
-            <span id="inlineLabel">Play Music</span>
-        </button>
-        <input class="inline-vol" id="inlineVol" type="range" min="0" max="1" step="0.05" value="0.65" title="Volume">
-    </div>
-    <script>
-    (function() {{
-        const hasAudio = {has_audio};
-        const audioSrc = {audio_src_js};
-
-        let targetDoc = document;
-        let targetWin = window;
-        let sameOriginParent = false;
-        try {{
-            if (window.parent && window.parent.document && window.parent.document.body) {{
-                targetDoc = window.parent.document;
-                targetWin = window.parent;
-                sameOriginParent = true;
-            }}
-        }} catch (e) {{
-            targetDoc = document;
-            targetWin = window;
-            sameOriginParent = false;
-        }}
-
-        const inlineBtn = document.getElementById('inlineMusicBtn');
-        const inlineIcon = document.getElementById('inlineIcon');
-        const inlineLabel = document.getElementById('inlineLabel');
-        const inlineVol = document.getElementById('inlineVol');
-
-        function setupController(docRef, winRef) {{
-            let ctrl = winRef.__mukkuAudioCtrl;
-            if (!ctrl) {{
-                const audio = docRef.createElement('audio');
-                audio.id = 'mukku-bg-audio';
-                audio.loop = true;
-                audio.preload = 'auto';
-                audio.volume = 0;
-                if (hasAudio && audioSrc) {{
-                    audio.src = audioSrc;
-                    audio.dataset.srcLen = String(audioSrc.length);
-                }}
-                docRef.body.appendChild(audio);
-
-                let fadeTimer = null;
-                function fadeVolume(toVol, onDone) {{
-                    if (fadeTimer) clearInterval(fadeTimer);
-                    const startVol = audio.volume;
-                    const steps = 16;
-                    let step = 0;
-                    fadeTimer = setInterval(() => {{
-                        step++;
-                        const next = startVol + (toVol - startVol) * (step / steps);
-                        audio.volume = Math.max(0, Math.min(1, next));
-                        if (step >= steps) {{
-                            clearInterval(fadeTimer);
-                            fadeTimer = null;
-                            if (onDone) onDone();
-                        }}
-                    }}, 30);
-                }}
-
-                ctrl = {{
-                    audio: audio,
-                    hasAudio: hasAudio,
-                    isPlaying: false,
-                    targetVol: 0.65,
-                    play: function() {{
-                        if (!this.hasAudio) return false;
-                        audio.play().then(() => {{
-                            this.isPlaying = true;
-                            fadeVolume(this.targetVol);
-                            this.syncUI();
-                        }}).catch(() => {{}});
-                        return true;
-                    }},
-                    pause: function() {{
-                        this.isPlaying = false;
-                        fadeVolume(0, () => {{ audio.pause(); }});
-                        this.syncUI();
-                    }},
-                    toggle: function() {{
-                        if (this.isPlaying) this.pause();
-                        else this.play();
-                    }},
-                    setVolume: function(v) {{
-                        this.targetVol = Math.max(0, Math.min(1, parseFloat(v)));
-                        if (this.isPlaying) audio.volume = this.targetVol;
-                    }},
-                    syncUI: function() {{
-                        const text = !this.hasAudio ? 'No Music File' : (this.isPlaying ? 'Playing' : 'Play Music');
-                        const ico = this.isPlaying ? '🎶' : '🎵';
-                        inlineIcon.textContent = ico;
-                        inlineLabel.textContent = text;
-                        const pBtn = docRef.getElementById('mukku-music-toggle-btn');
-                        const pIcon = docRef.getElementById('mukku-music-icon');
-                        const pLabel = docRef.getElementById('mukku-music-label');
-                        if (pBtn && pIcon && pLabel) {{
-                            pIcon.textContent = ico;
-                            pLabel.textContent = text;
-                            pBtn.classList.toggle('playing', this.isPlaying);
-                        }}
-                    }}
-                }};
-                winRef.__mukkuAudioCtrl = ctrl;
-            }} else if (hasAudio && audioSrc && ctrl.audio.dataset.srcLen !== String(audioSrc.length)) {{
-                const wasPlaying = ctrl.isPlaying;
-                ctrl.audio.src = audioSrc;
-                ctrl.audio.dataset.srcLen = String(audioSrc.length);
-                ctrl.hasAudio = true;
-                if (wasPlaying) ctrl.audio.play().catch(() => {{}});
-            }}
-            return ctrl;
-        }}
-
-        const ctrl = setupController(targetDoc, targetWin);
-
-        inlineBtn.addEventListener('click', () => {{
-            ctrl.toggle();
-        }});
-        inlineVol.addEventListener('input', (e) => {{
-            ctrl.setVolume(e.target.value);
-        }});
-
-        if (sameOriginParent && !targetDoc.getElementById('mukku-music-player-root')) {{
-            const style = targetDoc.createElement('style');
-            style.id = 'mukku-music-player-style';
-            style.textContent = `
-                #mukku-music-player-root {{
-                    position: fixed;
-                    bottom: 16px;
-                    right: 16px;
-                    z-index: 999999;
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    background: rgba(255, 250, 252, 0.92);
-                    backdrop-filter: blur(14px);
-                    -webkit-backdrop-filter: blur(14px);
-                    border: 1.5px solid rgba(255, 117, 151, 0.45);
-                    border-radius: 999px;
-                    padding: 7px 14px;
-                    box-shadow: 0 10px 28px rgba(214, 51, 108, 0.18);
-                    font-family: 'Quicksand', system-ui, sans-serif;
-                }}
-                #mukku-music-toggle-btn {{
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    background: linear-gradient(135deg, #ff7597, #e84a7f);
-                    color: white;
-                    border: none;
-                    border-radius: 999px;
-                    padding: 6px 13px;
-                    font-size: 13px;
-                    font-weight: 700;
-                    cursor: pointer;
-                }}
-                #mukku-music-toggle-btn.playing {{
-                    animation: mukkuPulse 2s infinite;
-                }}
-                @keyframes mukkuPulse {{
-                    0%, 100% {{ box-shadow: 0 0 0 0 rgba(255, 117, 151, 0.55); }}
-                    50% {{ box-shadow: 0 0 0 8px rgba(255, 117, 151, 0); }}
-                }}
-                #mukku-music-vol {{
-                    width: 68px;
-                    accent-color: #e84a7f;
-                    cursor: pointer;
-                }}
-            `;
-            targetDoc.head.appendChild(style);
-            const root = targetDoc.createElement('div');
-            root.id = 'mukku-music-player-root';
-            root.innerHTML = `
-                <button id="mukku-music-toggle-btn" title="Toggle romantic background music">
-                    <span id="mukku-music-icon">🎵</span>
-                    <span id="mukku-music-label">Play Music</span>
-                </button>
-                <input id="mukku-music-vol" type="range" min="0" max="1" step="0.05" value="0.65" title="Volume">
-            `;
-            targetDoc.body.appendChild(root);
-            targetDoc.getElementById('mukku-music-toggle-btn').addEventListener('click', () => ctrl.toggle());
-            targetDoc.getElementById('mukku-music-vol').addEventListener('input', (e) => ctrl.setVolume(e.target.value));
-        }}
-
-        ctrl.syncUI();
-    }})();
-    </script>
-    </body>
-    </html>
-    """
-    components.html(player_script, height=56)
+    _, mid_col, _ = st.columns([1, 2, 1])
+    with mid_col:
+        st.markdown(
+            '<div class="music-bar-wrap"><div class="music-bar-label">🎶 Our Soundtrack · Press Play to Vibe ❤️</div></div>',
+            unsafe_allow_html=True,
+        )
+        st.audio(str(MUSIC_PATH), format="audio/mpeg", loop=True)
 
 
 # ==============================================================================
@@ -718,9 +507,6 @@ def render_scene_header() -> None:
 
 
 def render_scene_1() -> None:
-    audio_uri = get_audio_data_uri(MUSIC_PATH)
-    has_music = "true" if audio_uri else "false"
-    audio_src_js = json.dumps(audio_uri or "")
     welcome_html = f"""
     <!DOCTYPE html>
     <html>
@@ -843,10 +629,10 @@ def render_scene_1() -> None:
             <div class="badge">✨ Five Years of Us ✨</div>
             <h1>Hey Mukku! ❤️</h1>
             <p class="subtitle">I have made a little something for us...</p>
-            <button class="music-pill" id="welcomeMusicBtn">
-                <span id="wMusicIcon">🎵</span>
-                <span id="wMusicText">Turn on Romantic Music</span>
-            </button>
+            <div class="music-pill" style="cursor: default;">
+                <span>🎶</span>
+                <span>Hit Play on the music bar above to vibe!</span>
+            </div>
         </div>
 
         <script>
@@ -883,61 +669,6 @@ def render_scene_1() -> None:
         for (let i = 0; i < 10; i++) setTimeout(spawnSparkle, i * 280);
         setInterval(spawnHeart, 650);
         setInterval(spawnSparkle, 500);
-
-        const btn = document.getElementById('welcomeMusicBtn');
-        const wIcon = document.getElementById('wMusicIcon');
-        const wText = document.getElementById('wMusicText');
-        const hasMusic = {has_music};
-        const fallbackAudioSrc = {audio_src_js};
-        let localAudio = null;
-
-        function getParentCtrl() {{
-            try {{
-                if (window.parent && window.parent.__mukkuAudioCtrl) {{
-                    return window.parent.__mukkuAudioCtrl;
-                }}
-            }} catch (e) {{}}
-            return null;
-        }}
-
-        function updateWelcomeMusicUI() {{
-            if (!hasMusic) {{
-                wIcon.textContent = '🎵';
-                wText.textContent = 'Add assets/romantic_music.mp3 for music';
-                return;
-            }}
-            const ctrl = getParentCtrl();
-            const playing = ctrl ? ctrl.isPlaying : (localAudio && !localAudio.paused);
-            if (playing) {{
-                wIcon.textContent = '🎶';
-                wText.textContent = 'Romantic Music Playing (Tap to Pause)';
-            }} else {{
-                wIcon.textContent = '🎵';
-                wText.textContent = 'Turn on Romantic Music';
-            }}
-        }}
-
-        btn.addEventListener('click', () => {{
-            if (!hasMusic) return;
-            const ctrl = getParentCtrl();
-            if (ctrl) {{
-                ctrl.toggle();
-                setTimeout(updateWelcomeMusicUI, 150);
-                return;
-            }}
-            if (!localAudio) {{
-                localAudio = new Audio(fallbackAudioSrc);
-                localAudio.loop = true;
-                localAudio.volume = 0.65;
-            }}
-            if (localAudio.paused) {{
-                localAudio.play().then(updateWelcomeMusicUI).catch(() => {{}});
-            }} else {{
-                localAudio.pause();
-                updateWelcomeMusicUI();
-            }}
-        }});
-        updateWelcomeMusicUI();
         </script>
     </body>
     </html>
