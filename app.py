@@ -401,30 +401,16 @@ iframe {
     border-radius: 22px !important;
 }
 
-/* Sleek Pastel Music Bar Styling for Native st.audio */
-.music-bar-wrap {
-    max-width: 460px;
-    margin: 0 auto 0.75rem auto;
-    padding: 8px 16px 10px 16px;
-    background: rgba(255, 250, 252, 0.88);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1.5px solid rgba(255, 117, 151, 0.42);
-    border-radius: 22px;
-    box-shadow: 0 8px 24px rgba(214, 51, 108, 0.12);
-    text-align: center;
-}
-.music-bar-label {
-    font-size: 0.82rem;
-    font-weight: 700;
-    color: #c92a63;
-    letter-spacing: 0.04em;
-    margin-bottom: 4px;
-}
-[data-testid="stAudio"] audio {
-    width: 100% !important;
-    height: 36px !important;
-    border-radius: 999px !important;
+/* Hidden continuous background audio (keep off-screen rather than display:none so autoplay works) */
+[data-testid="stAudio"] {
+    position: fixed !important;
+    left: -9999px !important;
+    top: -9999px !important;
+    width: 1px !important;
+    height: 1px !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    overflow: hidden !important;
 }
 </style>
 """
@@ -438,18 +424,39 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
 
 def mount_persistent_music_player() -> None:
-    """Render a reliable, styled native Streamlit audio player for background music."""
+    """Play background music continuously and automatically without any visible controls."""
     if not MUSIC_PATH.is_file():
-        st.info("Add `assets/romantic_music.mp3` to enable background music 🎵")
         return
 
-    _, mid_col, _ = st.columns([1, 2, 1])
-    with mid_col:
-        st.markdown(
-            '<div class="music-bar-wrap"><div class="music-bar-label">🎶 Our Soundtrack · Press Play to Vibe ❤️</div></div>',
-            unsafe_allow_html=True,
-        )
-        st.audio(str(MUSIC_PATH), format="audio/mpeg", loop=True)
+    st.audio(str(MUSIC_PATH), format="audio/mpeg", loop=True, autoplay=True)
+
+    # If browser blocks unmuted autoplay on initial load, start on first user tap/click anywhere
+    components.html(
+        """
+        <script>
+        (function() {
+            try {
+                const doc = window.parent && window.parent.document;
+                if (!doc || window.parent.__mukkuAutoUnlocker) return;
+                window.parent.__mukkuAutoUnlocker = true;
+                const ensurePlay = () => {
+                    const audios = doc.querySelectorAll('audio');
+                    audios.forEach(a => {
+                        if (a.paused) {
+                            a.volume = 0.7;
+                            a.play().catch(() => {});
+                        }
+                    });
+                };
+                doc.addEventListener('pointerdown', ensurePlay, { passive: true });
+                doc.addEventListener('click', ensurePlay, { passive: true });
+                setTimeout(ensurePlay, 250);
+            } catch (e) {}
+        })();
+        </script>
+        """,
+        height=0,
+    )
 
 
 # ==============================================================================
@@ -629,10 +636,6 @@ def render_scene_1() -> None:
             <div class="badge">✨ Five Years of Us ✨</div>
             <h1>Hey Mukku! ❤️</h1>
             <p class="subtitle">I have made a little something for us...</p>
-            <div class="music-pill" style="cursor: default;">
-                <span>🎶</span>
-                <span>Hit Play on the music bar above to vibe!</span>
-            </div>
         </div>
 
         <script>
