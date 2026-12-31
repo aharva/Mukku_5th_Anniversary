@@ -12,9 +12,10 @@ Mukku_5th_Anniversary/
 ├── .gitignore
 └── assets/
     ├── first_photo.jpg       # Scene 3: Our very first photograph together
-    ├── page_1.jpg            # Scene 4: 10 Memories (page_1.jpg .. page_10.jpg)
+    ├── first_page.jpg        # Scene 4: 10 Memories (first_page.jpg .. tenth_page.jpg)
+    ├── second_page.jpg
     ├── ...
-    ├── page_10.jpg
+    ├── tenth_page.jpg
     ├── final_kiss.jpg        # Scene 7: Final surprise reveal (only loaded in Scene 7)
     └── romantic_music.mp3    # Optional background music track
 ```
@@ -22,7 +23,7 @@ Mukku_5th_Anniversary/
 ## Customizing Captions, Letters & Music
 
 Open `app.py` and edit the `# EASY CONFIGURATION SECTION` at the top of the file:
-- `TEN_MEMORIES_CAPTIONS` — Personalise captions for `page_1.jpg` to `page_10.jpg`.
+- `TEN_MEMORIES_CAPTIONS` — Personalise captions for `first_page.jpg` to `tenth_page.jpg`.
 - `TEN_THINGS_I_LOVE` — Edit the 10 flip-card messages.
 - `LOVE_LETTERS` — Add or edit sealed love letters.
 - `QUIZ_QUESTIONS` — Customise the gossip game questions and responses.

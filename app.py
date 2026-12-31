@@ -15,7 +15,20 @@ import streamlit.components.v1 as components
 
 APP_TITLE = "Five Years of Us — For Mukku ❤️"
 
-# Scene 4: Captions for the 10 memory photographs (assets/page_1.jpg .. page_10.jpg)
+# Scene 4: Captions for the 10 memory photographs (assets/first_page.jpg .. tenth_page.jpg)
+TEN_MEMORY_FILENAMES = [
+    "first_page.jpg",
+    "second_page.jpg",
+    "third_page.jpg",
+    "fourth_page.jpg",
+    "fifth_page.jpg",
+    "sixth_page.jpg",
+    "seventh_page.jpg",
+    "eighth_page.jpg",
+    "ninth_page.jpg",
+    "tenth_page.jpg",
+]
+
 TEN_MEMORIES_CAPTIONS = {
     1: "Our first little adventure.",
     2: "Another beautiful memory.",
@@ -96,8 +109,8 @@ QUIZ_QUESTIONS = [
     },
 ]
 
-# Asset paths (relative to project root for Streamlit Community Cloud)
-ASSETS_DIR = Path(__file__).parent / "assets"
+# Asset paths (resolved relative to app.py for local & Streamlit Community Cloud)
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 FIRST_PHOTO_PATH = ASSETS_DIR / "first_photo.jpg"
 FINAL_KISS_PATH = ASSETS_DIR / "final_kiss.jpg"
 MUSIC_PATH = ASSETS_DIR / "romantic_music.mp3"
@@ -113,18 +126,45 @@ def load_file_base64(file_path_str: str) -> str | None:
     path = Path(file_path_str)
     if not path.is_file():
         return None
-    return base64.b64encode(path.read_bytes()).decode("utf-8")
+    data = path.read_bytes()
+    if not data:
+        return None
+    return base64.b64encode(data).decode("utf-8")
+
+
+def _detect_image_mime(path: Path) -> str | None:
+    """Verify image file header and return its MIME type, or None if invalid."""
+    try:
+        header = path.read_bytes()[:16]
+    except OSError:
+        return None
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "image/webp"
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    ext = path.suffix.lower().lstrip(".")
+    if ext in ("jpg", "jpeg"):
+        return "image/jpeg"
+    if ext in ("png", "webp", "gif"):
+        return f"image/{ext}"
+    return None
 
 
 def get_image_data_uri(path: Path) -> str | None:
-    """Return a data URI for a JPEG/PNG image if it exists."""
+    """Verify image exists and format is valid, then return a base64 data URI."""
+    if not path.is_file():
+        return None
+    mime = _detect_image_mime(path)
+    if not mime:
+        return None
     b64 = load_file_base64(str(path))
     if not b64:
         return None
-    ext = path.suffix.lower().lstrip(".") or "jpeg"
-    if ext == "jpg":
-        ext = "jpeg"
-    return f"data:image/{ext};base64,{b64}"
+    return f"data:{mime};base64,{b64}"
 
 
 def get_audio_data_uri(path: Path) -> str | None:
@@ -1236,16 +1276,26 @@ def render_scene_3() -> None:
 
 def render_scene_4() -> None:
     slides = []
-    for idx in range(1, 11):
-        img_path = ASSETS_DIR / f"page_{idx}.jpg"
+    missing_files = []
+    for idx, filename in enumerate(TEN_MEMORY_FILENAMES, start=1):
+        img_path = ASSETS_DIR / filename
         uri = get_image_data_uri(img_path)
+        if not uri:
+            missing_files.append(f"assets/{filename}")
         slides.append(
             {
                 "index": idx,
+                "filename": filename,
                 "counter": f"{idx:02d}/10",
                 "caption": TEN_MEMORIES_CAPTIONS.get(idx, f"Memory {idx}"),
                 "uri": uri or "",
             }
+        )
+
+    if missing_files:
+        st.warning(
+            "Missing or unreadable memory image(s): "
+            + ", ".join(f"`{m}`" for m in missing_files)
         )
 
     slides_json = json.dumps(slides)
@@ -1485,11 +1535,22 @@ def render_scene_4() -> None:
 
         // Build slide elements
         slides.forEach((s, idx) => {{
-            const img = document.createElement('img');
-            img.className = 'slide-img' + (idx === 0 ? ' active' : '');
-            img.src = s.uri;
-            img.alt = 'Memory ' + s.counter;
-            stage.appendChild(img);
+            let slideEl;
+            if (s.uri) {{
+                slideEl = document.createElement('img');
+                slideEl.src = s.uri;
+                slideEl.alt = 'Memory ' + s.counter;
+            }} else {{
+                slideEl = document.createElement('div');
+                slideEl.style.display = 'flex';
+                slideEl.style.alignItems = 'center';
+                slideEl.style.justifyContent = 'center';
+                slideEl.style.color = '#b8285b';
+                slideEl.style.fontWeight = '700';
+                slideEl.textContent = 'Missing image: assets/' + s.filename;
+            }}
+            slideEl.className = 'slide-img' + (idx === 0 ? ' active' : '');
+            stage.appendChild(slideEl);
 
             // Build gallery card
             const card = document.createElement('div');
@@ -1497,7 +1558,7 @@ def render_scene_4() -> None:
             card.innerHTML = `
                 <span class="card-num">${{s.counter}}</span>
                 <div class="card-img-box">
-                    ${{s.uri ? `<img src="${{s.uri}}" alt="Memory ${{s.counter}}">` : '<span>Missing photo</span>'}}
+                    ${{s.uri ? `<img src="${{s.uri}}" alt="Memory ${{s.counter}}">` : `<span style="color:#b8285b;font-size:0.85rem;padding:12px;text-align:center;">Missing: assets/${{s.filename}}</span>`}}
                 </div>
                 <div class="card-cap">${{s.caption}}</div>
             `;
