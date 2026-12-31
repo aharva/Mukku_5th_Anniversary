@@ -421,8 +421,58 @@ def mount_persistent_music_player() -> None:
     player_script = f"""
     <!DOCTYPE html>
     <html>
-    <head><meta charset="utf-8"></head>
-    <body style="margin:0;padding:0;background:transparent;">
+    <head>
+    <meta charset="utf-8">
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+        body {{
+            background: transparent;
+            font-family: 'Quicksand', system-ui, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 54px;
+            overflow: hidden;
+        }}
+        .inline-bar {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255, 250, 252, 0.92);
+            border: 1.5px solid rgba(255, 117, 151, 0.45);
+            border-radius: 999px;
+            padding: 6px 14px;
+            box-shadow: 0 6px 18px rgba(214, 51, 108, 0.14);
+        }}
+        .inline-btn {{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: linear-gradient(135deg, #ff7597, #e84a7f);
+            color: #fff;
+            border: none;
+            border-radius: 999px;
+            padding: 6px 14px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }}
+        .inline-vol {{
+            width: 72px;
+            accent-color: #e84a7f;
+            cursor: pointer;
+        }}
+    </style>
+    </head>
+    <body>
+    <div class="inline-bar" id="inlineMusicBar">
+        <button class="inline-btn" id="inlineMusicBtn" title="Toggle background music">
+            <span id="inlineIcon">🎵</span>
+            <span id="inlineLabel">Play Music</span>
+        </button>
+        <input class="inline-vol" id="inlineVol" type="range" min="0" max="1" step="0.05" value="0.65" title="Volume">
+    </div>
     <script>
     (function() {{
         const hasAudio = {has_audio};
@@ -430,106 +480,119 @@ def mount_persistent_music_player() -> None:
 
         let targetDoc = document;
         let targetWin = window;
+        let sameOriginParent = false;
         try {{
             if (window.parent && window.parent.document && window.parent.document.body) {{
                 targetDoc = window.parent.document;
                 targetWin = window.parent;
+                sameOriginParent = true;
             }}
         }} catch (e) {{
             targetDoc = document;
             targetWin = window;
+            sameOriginParent = false;
         }}
 
-        // Global audio controller on parent window
-        if (!targetWin.__mukkuAudioCtrl) {{
-            const audio = targetDoc.createElement('audio');
-            audio.id = 'mukku-bg-audio';
-            audio.loop = true;
-            audio.preload = 'auto';
-            audio.volume = 0;
-            if (hasAudio && audioSrc) {{
-                audio.src = audioSrc;
-            }}
-            targetDoc.body.appendChild(audio);
+        const inlineBtn = document.getElementById('inlineMusicBtn');
+        const inlineIcon = document.getElementById('inlineIcon');
+        const inlineLabel = document.getElementById('inlineLabel');
+        const inlineVol = document.getElementById('inlineVol');
 
-            let targetVol = 0.65;
-            let fadeTimer = null;
-
-            function fadeVolume(toVol, onDone) {{
-                if (fadeTimer) clearInterval(fadeTimer);
-                const startVol = audio.volume;
-                const steps = 20;
-                let step = 0;
-                fadeTimer = setInterval(() => {{
-                    step++;
-                    const next = startVol + (toVol - startVol) * (step / steps);
-                    audio.volume = Math.max(0, Math.min(1, next));
-                    if (step >= steps) {{
-                        clearInterval(fadeTimer);
-                        fadeTimer = null;
-                        if (onDone) onDone();
-                    }}
-                }}, 35);
-            }}
-
-            targetWin.__mukkuAudioCtrl = {{
-                audio: audio,
-                hasAudio: hasAudio,
-                isPlaying: false,
-                targetVol: targetVol,
-                play: function() {{
-                    if (!this.hasAudio) return false;
-                    audio.play().then(() => {{
-                        this.isPlaying = true;
-                        fadeVolume(this.targetVol);
-                        this.syncUI();
-                    }}).catch(() => {{}});
-                    return true;
-                }},
-                pause: function() {{
-                    this.isPlaying = false;
-                    fadeVolume(0, () => {{ audio.pause(); }});
-                    this.syncUI();
-                }},
-                toggle: function() {{
-                    if (this.isPlaying) {{
-                        this.pause();
-                    }} else {{
-                        this.play();
-                    }}
-                }},
-                setVolume: function(v) {{
-                    this.targetVol = Math.max(0, Math.min(1, parseFloat(v)));
-                    if (this.isPlaying) {{
-                        audio.volume = this.targetVol;
-                    }}
-                }},
-                syncUI: function() {{
-                    const btn = targetDoc.getElementById('mukku-music-toggle-btn');
-                    const icon = targetDoc.getElementById('mukku-music-icon');
-                    const label = targetDoc.getElementById('mukku-music-label');
-                    if (!btn) return;
-                    if (!this.hasAudio) {{
-                        icon.textContent = '🎵';
-                        label.textContent = 'Add romantic_music.mp3';
-                        btn.style.opacity = '0.8';
-                        return;
-                    }}
-                    if (this.isPlaying) {{
-                        icon.textContent = '🎶';
-                        label.textContent = 'Playing';
-                        btn.classList.add('playing');
-                    }} else {{
-                        icon.textContent = '🎵';
-                        label.textContent = 'Play Music';
-                        btn.classList.remove('playing');
-                    }}
+        function setupController(docRef, winRef) {{
+            let ctrl = winRef.__mukkuAudioCtrl;
+            if (!ctrl) {{
+                const audio = docRef.createElement('audio');
+                audio.id = 'mukku-bg-audio';
+                audio.loop = true;
+                audio.preload = 'auto';
+                audio.volume = 0;
+                if (hasAudio && audioSrc) {{
+                    audio.src = audioSrc;
+                    audio.dataset.srcLen = String(audioSrc.length);
                 }}
-            }};
+                docRef.body.appendChild(audio);
+
+                let fadeTimer = null;
+                function fadeVolume(toVol, onDone) {{
+                    if (fadeTimer) clearInterval(fadeTimer);
+                    const startVol = audio.volume;
+                    const steps = 16;
+                    let step = 0;
+                    fadeTimer = setInterval(() => {{
+                        step++;
+                        const next = startVol + (toVol - startVol) * (step / steps);
+                        audio.volume = Math.max(0, Math.min(1, next));
+                        if (step >= steps) {{
+                            clearInterval(fadeTimer);
+                            fadeTimer = null;
+                            if (onDone) onDone();
+                        }}
+                    }}, 30);
+                }}
+
+                ctrl = {{
+                    audio: audio,
+                    hasAudio: hasAudio,
+                    isPlaying: false,
+                    targetVol: 0.65,
+                    play: function() {{
+                        if (!this.hasAudio) return false;
+                        audio.play().then(() => {{
+                            this.isPlaying = true;
+                            fadeVolume(this.targetVol);
+                            this.syncUI();
+                        }}).catch(() => {{}});
+                        return true;
+                    }},
+                    pause: function() {{
+                        this.isPlaying = false;
+                        fadeVolume(0, () => {{ audio.pause(); }});
+                        this.syncUI();
+                    }},
+                    toggle: function() {{
+                        if (this.isPlaying) this.pause();
+                        else this.play();
+                    }},
+                    setVolume: function(v) {{
+                        this.targetVol = Math.max(0, Math.min(1, parseFloat(v)));
+                        if (this.isPlaying) audio.volume = this.targetVol;
+                    }},
+                    syncUI: function() {{
+                        const text = !this.hasAudio ? 'No Music File' : (this.isPlaying ? 'Playing' : 'Play Music');
+                        const ico = this.isPlaying ? '🎶' : '🎵';
+                        inlineIcon.textContent = ico;
+                        inlineLabel.textContent = text;
+                        const pBtn = docRef.getElementById('mukku-music-toggle-btn');
+                        const pIcon = docRef.getElementById('mukku-music-icon');
+                        const pLabel = docRef.getElementById('mukku-music-label');
+                        if (pBtn && pIcon && pLabel) {{
+                            pIcon.textContent = ico;
+                            pLabel.textContent = text;
+                            pBtn.classList.toggle('playing', this.isPlaying);
+                        }}
+                    }}
+                }};
+                winRef.__mukkuAudioCtrl = ctrl;
+            }} else if (hasAudio && audioSrc && ctrl.audio.dataset.srcLen !== String(audioSrc.length)) {{
+                const wasPlaying = ctrl.isPlaying;
+                ctrl.audio.src = audioSrc;
+                ctrl.audio.dataset.srcLen = String(audioSrc.length);
+                ctrl.hasAudio = true;
+                if (wasPlaying) ctrl.audio.play().catch(() => {{}});
+            }}
+            return ctrl;
         }}
 
-        // Inject floating widget into parent document once
-        if (!targetDoc.getElementById('mukku-music-player-root')) {{
+        const ctrl = setupController(targetDoc, targetWin);
+
+        inlineBtn.addEventListener('click', () => {{
+            ctrl.toggle();
+        }});
+        inlineVol.addEventListener('input', (e) => {{
+            ctrl.setVolume(e.target.value);
+        }});
+
+        if (sameOriginParent && !targetDoc.getElementById('mukku-music-player-root')) {{
             const style = targetDoc.createElement('style');
             style.id = 'mukku-music-player-style';
             style.textContent = `
@@ -549,10 +612,6 @@ def mount_persistent_music_player() -> None:
                     padding: 7px 14px;
                     box-shadow: 0 10px 28px rgba(214, 51, 108, 0.18);
                     font-family: 'Quicksand', system-ui, sans-serif;
-                    transition: transform 0.25s ease;
-                }}
-                #mukku-music-player-root:hover {{
-                    transform: translateY(-2px);
                 }}
                 #mukku-music-toggle-btn {{
                     display: flex;
@@ -566,7 +625,6 @@ def mount_persistent_music_player() -> None:
                     font-size: 13px;
                     font-weight: 700;
                     cursor: pointer;
-                    box-shadow: 0 4px 12px rgba(232, 74, 127, 0.3);
                 }}
                 #mukku-music-toggle-btn.playing {{
                     animation: mukkuPulse 2s infinite;
@@ -580,18 +638,8 @@ def mount_persistent_music_player() -> None:
                     accent-color: #e84a7f;
                     cursor: pointer;
                 }}
-                @media (max-width: 520px) {{
-                    #mukku-music-player-root {{
-                        bottom: 10px;
-                        right: 10px;
-                        padding: 6px 10px;
-                        gap: 6px;
-                    }}
-                    #mukku-music-vol {{ width: 52px; }}
-                }}
             `;
             targetDoc.head.appendChild(style);
-
             const root = targetDoc.createElement('div');
             root.id = 'mukku-music-player-root';
             root.innerHTML = `
@@ -602,22 +650,17 @@ def mount_persistent_music_player() -> None:
                 <input id="mukku-music-vol" type="range" min="0" max="1" step="0.05" value="0.65" title="Volume">
             `;
             targetDoc.body.appendChild(root);
-
-            targetDoc.getElementById('mukku-music-toggle-btn').addEventListener('click', () => {{
-                targetWin.__mukkuAudioCtrl.toggle();
-            }});
-            targetDoc.getElementById('mukku-music-vol').addEventListener('input', (e) => {{
-                targetWin.__mukkuAudioCtrl.setVolume(e.target.value);
-            }});
+            targetDoc.getElementById('mukku-music-toggle-btn').addEventListener('click', () => ctrl.toggle());
+            targetDoc.getElementById('mukku-music-vol').addEventListener('input', (e) => ctrl.setVolume(e.target.value));
         }}
 
-        targetWin.__mukkuAudioCtrl.syncUI();
+        ctrl.syncUI();
     }})();
     </script>
     </body>
     </html>
     """
-    components.html(player_script, height=0)
+    components.html(player_script, height=56)
 
 
 # ==============================================================================
@@ -635,11 +678,22 @@ SCENE_TITLES = {
 }
 
 
+def get_active_scenes() -> list[int]:
+    """Return active scene numbers (skip Scene 3 if first_photo.jpg is absent)."""
+    if FIRST_PHOTO_PATH.is_file():
+        return [1, 2, 3, 4, 5, 6, 7]
+    return [1, 2, 4, 5, 6, 7]
+
+
 def render_scene_header() -> None:
     """Render a delicate progress indicator at the top of the experience."""
+    active_scenes = get_active_scenes()
     current = st.session_state.scene
+    if current not in active_scenes:
+        current = active_scenes[0]
+    current_pos = active_scenes.index(current) + 1
     dots_html = []
-    for s in range(1, 8):
+    for s in active_scenes:
         cls = "scene-dot"
         if s == current:
             cls += " active"
@@ -651,7 +705,7 @@ def render_scene_header() -> None:
         f"""
         <div class="scene-nav-bar">
             {''.join(dots_html)}
-            <span class="scene-label">Chapter {current} of 7 · {SCENE_TITLES[current]}</span>
+            <span class="scene-label">Chapter {current_pos} of {len(active_scenes)} · {SCENE_TITLES[current]}</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -664,7 +718,9 @@ def render_scene_header() -> None:
 
 
 def render_scene_1() -> None:
-    has_music = "true" if MUSIC_PATH.is_file() else "false"
+    audio_uri = get_audio_data_uri(MUSIC_PATH)
+    has_music = "true" if audio_uri else "false"
+    audio_src_js = json.dumps(audio_uri or "")
     welcome_html = f"""
     <!DOCTYPE html>
     <html>
@@ -832,6 +888,17 @@ def render_scene_1() -> None:
         const wIcon = document.getElementById('wMusicIcon');
         const wText = document.getElementById('wMusicText');
         const hasMusic = {has_music};
+        const fallbackAudioSrc = {audio_src_js};
+        let localAudio = null;
+
+        function getParentCtrl() {{
+            try {{
+                if (window.parent && window.parent.__mukkuAudioCtrl) {{
+                    return window.parent.__mukkuAudioCtrl;
+                }}
+            }} catch (e) {{}}
+            return null;
+        }}
 
         function updateWelcomeMusicUI() {{
             if (!hasMusic) {{
@@ -839,26 +906,36 @@ def render_scene_1() -> None:
                 wText.textContent = 'Add assets/romantic_music.mp3 for music';
                 return;
             }}
-            try {{
-                const ctrl = window.parent && window.parent.__mukkuAudioCtrl;
-                if (ctrl && ctrl.isPlaying) {{
-                    wIcon.textContent = '🎶';
-                    wText.textContent = 'Romantic Music Playing (Tap to Pause)';
-                }} else {{
-                    wIcon.textContent = '🎵';
-                    wText.textContent = 'Turn on Romantic Music';
-                }}
-            }} catch (e) {{}}
+            const ctrl = getParentCtrl();
+            const playing = ctrl ? ctrl.isPlaying : (localAudio && !localAudio.paused);
+            if (playing) {{
+                wIcon.textContent = '🎶';
+                wText.textContent = 'Romantic Music Playing (Tap to Pause)';
+            }} else {{
+                wIcon.textContent = '🎵';
+                wText.textContent = 'Turn on Romantic Music';
+            }}
         }}
 
         btn.addEventListener('click', () => {{
-            try {{
-                const ctrl = window.parent && window.parent.__mukkuAudioCtrl;
-                if (ctrl) {{
-                    ctrl.toggle();
-                    setTimeout(updateWelcomeMusicUI, 120);
-                }}
-            }} catch (e) {{}}
+            if (!hasMusic) return;
+            const ctrl = getParentCtrl();
+            if (ctrl) {{
+                ctrl.toggle();
+                setTimeout(updateWelcomeMusicUI, 150);
+                return;
+            }}
+            if (!localAudio) {{
+                localAudio = new Audio(fallbackAudioSrc);
+                localAudio.loop = true;
+                localAudio.volume = 0.65;
+            }}
+            if (localAudio.paused) {{
+                localAudio.play().then(updateWelcomeMusicUI).catch(() => {{}});
+            }} else {{
+                localAudio.pause();
+                updateWelcomeMusicUI();
+            }}
         }});
         updateWelcomeMusicUI();
         </script>
@@ -960,9 +1037,14 @@ def render_scene_2() -> None:
         st.write("")
         c1, c2, c3 = st.columns([1, 2, 1])
         with c2:
-            if st.button("Continue to Our First Picture 📸", key="btn_quiz_continue"):
-                go_to_scene(3)
-                st.rerun()
+            if FIRST_PHOTO_PATH.is_file():
+                if st.button("Continue to Our First Picture 📸", key="btn_quiz_continue"):
+                    go_to_scene(3)
+                    st.rerun()
+            else:
+                if st.button("Continue to Our Ten Memories 📸", key="btn_quiz_continue"):
+                    go_to_scene(4)
+                    st.rerun()
         return
 
     q_idx = st.session_state.quiz_index
@@ -2306,7 +2388,10 @@ if current_scene == 1:
 elif current_scene == 2:
     render_scene_2()
 elif current_scene == 3:
-    render_scene_3()
+    if FIRST_PHOTO_PATH.is_file():
+        render_scene_3()
+    else:
+        render_scene_4()
 elif current_scene == 4:
     render_scene_4()
 elif current_scene == 5:
